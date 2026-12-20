@@ -1,12 +1,79 @@
 # eu-audio
 
-Lightweight, self-contained, thread-safe audio extension for **Threaded Euphoria**, built on **miniaudio** and **stb_vorbis** with zero external build/runtime dependencies.
+Lightweight, self-contained, thread-safe audio extension for **[Threaded Euphoria](https://github.com/xfox26/threaded_euphoria)**, built on **[miniaudio 0.11.26](https://github.com/mackron/miniaudio)** (MIT-0 / Public Domain) and **[stb_vorbis v1.25](https://github.com/nothings/stb)** (MIT / Public Domain) with zero external build or runtime dependencies.
 
-> **Status:** Phase 3 complete (idiomatic 2-layer Euphoria wrapper in `include/ext/audio/` with `std/thread.e` workers, verified in `eui` and `euc`, `docs/ext/audio/API.md` generated) — Phase 4 pending.
+## Features
 
-Planned features:
-- Single shared library (`libeuaudio.so` / `euaudio.dll`) with WAV, MP3, FLAC, OGG Vorbis, and raw PCM (f32 / s16) support from disk or memory buffers.
-- Headless `EUAUDIO_NULL_BACKEND` (`MA_BACKEND_NULL`) for CI and sanitizer testing.
-- Idiomatic 2-layer Euphoria API (`audio_play`, `audio_load`, `audio_volume`, `audio_stop`, `audio_pause` + `sound.e`, `stream.e`, `capture.e` with channel/thread helpers).
-- Lock-free `ma_pcm_rb` SPSC ring buffers for streaming synthesis and microphone capture (VU/RMS/dB).
-- Multi-platform releases for `linux-x64`, `linux-x86`, `linux-arm64`, `linux-arm`, `windows-x64`, and `windows-x86`.
+- **Single self-contained shared library:** `libeuaudio.so` on Linux (runtime `dlopen` for PulseAudio/ALSA/JACK — no `-dev` audio packages required) and `euaudio.dll` on Windows (`-static-libgcc` + native Win32 TLS — only `KERNEL32.dll` and `msvcrt.dll`).
+- **Built-in formats:** WAV, MP3, FLAC, OGG Vorbis (via `miniaudio`'s official `stb_vorbis` `ma_decoding_backend_vtable`), and raw PCM (`f32` / `s16`), from disk or in-memory buffers.
+- **2-layer "Euphoria style" API:**
+  - **Layer 1 (`audio.e`):** auto-initializing `audio_play`, `audio_load`, `audio_start`, `audio_volume`, `audio_pause`, `audio_stop`, `audio_free`.
+  - **Layer 2 (`sound.e`, `stream.e`, `capture.e`):** seek/pitch/pan/loop/fade, SPSC streaming PCM with `std/thread.e` workers, and microphone capture with RMS / dBFS / VU helpers.
+- **Real-time & thread-safe:** lock-free, allocation-free OS audio callbacks; mutex-protected non-audio sides on `ma_pcm_rb` SPSC ring buffers; per-thread `audio_last_error()` (Win32 `TlsAlloc`/`DllMain` on Windows, `pthread_key_t` on POSIX).
+- **Headless testing:** `AUDIO_FLAG_NULL_BACKEND` (`MA_BACKEND_NULL`) runs the full playback, streaming, and capture stack without audio hardware.
+- **6 target platforms:** `linux-x64`, `linux-x86`, `linux-arm64`, `linux-arm`, `windows-x64`, `windows-x86`.
+
+## Quick Start
+
+```euphoria
+include ext/audio/audio.e
+
+-- Simple Layer 1 (auto-initializes at 48 kHz stereo)
+atom snd = audio_load("sfx/chime.ogg")
+audio_volume(snd, 0.75)
+audio_start(snd)
+
+-- Or fire-and-forget:
+audio_play("sfx/click.wav")
+```
+
+## Building from Source
+
+```bash
+cmake -S c_src -B c_src/build -DCMAKE_BUILD_TYPE=Release
+cmake --build c_src/build -j2
+ctest --test-dir c_src/build --output-on-failure
+```
+
+Offline builds can pass `-DEUAUDIO_DEPS_DIR=/path/to/dir` containing `miniaudio.h` and `stb_vorbis.c`.
+
+Sanitizer builds:
+
+```bash
+# ASan + UBSan + LSan
+cmake -S c_src -B c_src/build_asan -DEUAUDIO_ENABLE_ASAN=ON
+cmake --build c_src/build_asan -j2
+ctest --test-dir c_src/build_asan --output-on-failure
+
+# TSan
+cmake -S c_src -B c_src/build_tsan -DEUAUDIO_ENABLE_TSAN=ON
+cmake --build c_src/build_tsan -j2
+setarch x86_64 -R ctest --test-dir c_src/build_tsan --output-on-failure
+```
+
+## Running Tests & Demos
+
+From the repository root (where `eu.cfg` configures `-i include`):
+
+```bash
+eui tests/t_audio_api.e
+eui tests/t_audio_threads.e
+
+eui demo/ext/audio/01_play_audio.ex --null
+eui demo/ext/audio/02_threaded_synth.ex --null
+eui demo/ext/audio/03_mic_vu_meter.ex --null
+eui demo/ext/audio/04_parallel_sfx_mixer.ex --null
+```
+
+## Documentation
+
+- [Overview & Quick Start](docs/ext/audio/README.md)
+- [API Reference](docs/ext/audio/API.md)
+- [Threading & Concurrency Guide](docs/ext/audio/THREADING.md)
+- [Demos](demo/ext/audio/README.md)
+- [Changelog](CHANGELOG.md)
+- [Third-Party Notices](THIRD_PARTY_NOTICES.txt)
+
+## License
+
+MIT — see [LICENSE](LICENSE). Bundled dependencies (`miniaudio` and `stb_vorbis`) are MIT-0 / MIT / Public Domain — see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

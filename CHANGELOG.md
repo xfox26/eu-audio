@@ -5,6 +5,8 @@ All notable changes to **eu-audio** are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Phase 5 CI/CD workflows (`.github/workflows/ci.yml` and `.github/workflows/release.yml`) for `linux-x64`, `linux-x86`, `linux-arm64`, `linux-arm`, `windows-x64`, and `windows-x86` packaging (`lib/`, `include/ext/audio/`, `demo/ext/audio/`, `docs/ext/audio/`, `THIRD_PARTY_NOTICES.txt`, `SHA256SUMS.txt`).
+- Finalized `README.md` (in English) with build, sanitizer, test, demo, and documentation links.
 - Phase 4 progressive demos in `demo/ext/audio/` (`README.md`, `01_play_audio.ex`, `02_threaded_synth.ex`, `03_mic_vu_meter.ex`, `04_parallel_sfx_mixer.ex`), all supporting `--null` headless mode.
 - Phase 4 concurrent Euphoria test suite (`tests/t_audio_threads.e`) covering concurrent `audio_init()`, in-memory synthetic WAV decoding, 4-producer SPSC stream writes, concurrent sounds, and repeated shutdown/re-init.
 - Unified Bundle docs: `docs/ext/audio/README.md` and `docs/ext/audio/THREADING.md` (alongside generated `docs/ext/audio/API.md`).
