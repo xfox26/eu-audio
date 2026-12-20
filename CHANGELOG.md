@@ -5,6 +5,9 @@ All notable changes to **eu-audio** are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Phase 4 progressive demos in `demo/ext/audio/` (`README.md`, `01_play_audio.ex`, `02_threaded_synth.ex`, `03_mic_vu_meter.ex`, `04_parallel_sfx_mixer.ex`), all supporting `--null` headless mode.
+- Phase 4 concurrent Euphoria test suite (`tests/t_audio_threads.e`) covering concurrent `audio_init()`, in-memory synthetic WAV decoding, 4-producer SPSC stream writes, concurrent sounds, and repeated shutdown/re-init.
+- Unified Bundle docs: `docs/ext/audio/README.md` and `docs/ext/audio/THREADING.md` (alongside generated `docs/ext/audio/API.md`).
 - Phase 3 idiomatic Euphoria wrapper (`include/ext/audio/`):
   - `loader.e`: canonical zero-config Bundle loader (`<eu_root>/lib/`, `$EUDIR/lib/`, `./lib/`, OS fallback; no `SetDllDirectoryW`), cross-arch `EU_C_SIZE_T` / `EU_C_UINT64` / `EU_C_HANDLE` (`[EINS-011]`), Windows 32-bit `'+'` `cdecl` prefix, and bindings for all 48 C exports.
   - `audio.e`: Layer 1 simple API with transparent auto-init (`audio_play`, `audio_load`, `audio_start`, `audio_volume`, `audio_stop`, `audio_pause`, `audio_free`), engine/device helpers, and re-exports of `sound.e`, `stream.e`, and `capture.e`.
