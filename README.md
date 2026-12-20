@@ -2,7 +2,7 @@
 
 Lightweight, self-contained, thread-safe audio extension for **Threaded Euphoria**, built on **miniaudio** and **stb_vorbis** with zero external build/runtime dependencies.
 
-> **Status:** Phase 2 complete (48-symbol flat thread-safe C shim with Win32 TLS, SPSC ring buffers, full smoke + concurrency suite green on Linux x64, ASan/UBSan, TSan, and Windows x64) — Phase 3 pending.
+> **Status:** Phase 3 complete (idiomatic 2-layer Euphoria wrapper in `include/ext/audio/` with `std/thread.e` workers, verified in `eui` and `euc`, `docs/ext/audio/API.md` generated) — Phase 4 pending.
 
 Planned features:
 - Single shared library (`libeuaudio.so` / `euaudio.dll`) with WAV, MP3, FLAC, OGG Vorbis, and raw PCM (f32 / s16) support from disk or memory buffers.
