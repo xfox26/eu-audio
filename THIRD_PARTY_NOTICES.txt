@@ -1,0 +1,14 @@
+Third-Party Notices
+===================
+
+This package bundles the following third-party software:
+
+- miniaudio (https://github.com/mackron/miniaudio)
+  License: MIT-0 / Public Domain
+  Note: Exact pinned tag/commit and SHA-256 checksum will be recorded in
+  c_src/CMakeLists.txt and updated here during Phase 1.
+
+- stb_vorbis.c (https://github.com/nothings/stb)
+  License: MIT / Public Domain
+  Note: Exact pinned commit and SHA-256 checksum will be recorded in
+  c_src/CMakeLists.txt and updated here during Phase 1.

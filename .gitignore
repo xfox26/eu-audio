@@ -1,0 +1,10 @@
+build/
+c_src/build*/
+*.o
+*.obj
+*.so
+*.dll
+*.a
+*.tar.gz
+*.zip
+ex.err
