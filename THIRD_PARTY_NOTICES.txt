@@ -4,11 +4,15 @@ Third-Party Notices
 This package bundles the following third-party software:
 
 - miniaudio (https://github.com/mackron/miniaudio)
-  License: MIT-0 / Public Domain
-  Note: Exact pinned tag/commit and SHA-256 checksum will be recorded in
-  c_src/CMakeLists.txt and updated here during Phase 1.
+  Version: 0.11.26 (2026-10-31)
+  Commit:  877ea4a7c2601c7b0f2a44e83dfac42e6470fea6
+  SHA-256: 6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e (miniaudio.h)
+  License: MIT-0 / Public Domain (https://github.com/mackron/miniaudio/blob/0.11.26/LICENSE)
 
 - stb_vorbis.c (https://github.com/nothings/stb)
-  License: MIT / Public Domain
-  Note: Exact pinned commit and SHA-256 checksum will be recorded in
-  c_src/CMakeLists.txt and updated here during Phase 1.
+  Version: v1.25 (2026-11-19)
+  Commit:  033efa1bcb750136ac98e997d53833b758e0089b
+  SHA-256: 97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764 (stb_vorbis.c)
+  License: MIT / Public Domain (https://github.com/nothings/stb/blob/master/LICENSE)
+  Note: Selected over miniaudio's bundled extras/stb_vorbis.c (v1.22, 2021-07-11)
+        because v1.25 includes newer bugfixes and 64-bit seek/offset support.
