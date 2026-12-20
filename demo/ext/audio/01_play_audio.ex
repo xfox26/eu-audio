@@ -2,11 +2,10 @@
 -- Usage:
 --   eui demo/ext/audio/01_play_audio.ex [--null] [path/to/audio.(wav|mp3|flac|ogg)]
 
-include std/math.e
 include std/thread.e
 include ext/audio/audio.e
 
-constant TWO_PI = 2.0 * PI
+constant TWO_PI = 6.28318530717958647692
 
 function arg_has(sequence flag)
 	sequence cmd = command_line()

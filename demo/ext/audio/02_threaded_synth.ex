@@ -3,11 +3,10 @@
 -- Usage:
 --   eui demo/ext/audio/02_threaded_synth.ex [--null]
 
-include std/math.e
 include std/thread.e
 include ext/audio/audio.e
 
-constant TWO_PI = 2.0 * PI
+constant TWO_PI = 6.28318530717958647692
 constant RATE   = 48000
 constant CH     = 2
 constant BLOCK  = 512

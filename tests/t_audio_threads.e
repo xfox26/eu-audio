@@ -2,14 +2,21 @@
 -- Covers synthetic WAV decoding in memory, multi-producer SPSC stream writes,
 -- concurrent sounds, per-thread TLS error isolation, and repeated shutdown.
 
-include std/math.e
 include std/thread.e
 include std/unittest.e
 include ext/audio/audio.e
 
 set_test_verbosity(TEST_SHOW_ALL)
 
-constant TWO_PI = 2.0 * PI
+-- Avoid `include std/math.e` so tests also translate on `v4.2.0-threaded.3` `euc`.
+constant TWO_PI = 6.28318530717958647692
+
+function fabs(atom x)
+	if x < 0.0 then
+		return -x
+	end if
+	return x
+end function
 
 function u16_le(integer v)
 	return {and_bits(v, #FF), and_bits(floor(v / 256), #FF)}
@@ -97,7 +104,7 @@ test_equal("concurrent audio_init OK", 1, init_ok)
 sequence wav = make_wav_s16_mono(48000, 24000, 440.0)
 atom wav_snd = sound_load_memory(wav)
 test_true("synthetic WAV loaded from memory", wav_snd != 0)
-test_true("synthetic WAV length ~= 0.5s", abs(sound_length(wav_snd) - 0.5) < 0.02)
+test_true("synthetic WAV length ~= 0.5s", fabs(sound_length(wav_snd) - 0.5) < 0.02)
 test_equal("synthetic WAV start", AUDIO_OK, sound_start(wav_snd))
 thread_sleep(0.02)
 sound_stop(wav_snd)
