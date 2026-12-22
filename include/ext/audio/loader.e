@@ -1,12 +1,15 @@
--- Shared-library loader and C ABI bindings for eu-audio.
--- Adapted from /home/doug/eu-ecosystem/LOADER_TEMPLATE.e.
--- Search order:
---   1. <eu_root>/lib/<name>   (Bundle zero-config, relative to executable)
---   2. $EUDIR/lib/<name>      (if EUDIR is set)
---   3. ./lib/<name>           (local repo / development checkout)
---   4. <name>                 (OS standard library search path)
+--**
+-- **Internal / Low-Level FFI Layer** — Shared-library loader and raw C ABI bindings
+-- for `eu-audio`.
 --
--- Thread-safety note: never calls SetDllDirectoryW (global mutable state).
+-- Application code should normally `include ext/audio/audio.e` instead of calling
+-- symbols in this module directly.
+--
+-- Search order (never calls `SetDllDirectoryW`):
+-- 1. `<eu_root>/lib/<name>` (zero-config Bundle layout, relative to executable)
+-- 2. `$EUDIR/lib/<name>` (when `EUDIR` is set)
+-- 3. `./lib/<name>` (local repository / development checkout)
+-- 4. `<name>` (OS standard library search path)
 
 namespace euaudio_loader
 
@@ -20,39 +23,39 @@ include std/os.e
 -- architectures and both Euphoria 4.1 / 4.2 `std/dll.e` versions ([EINS-011]).
 ifdef BITS64 then
 	public constant
-		-- Exact 64-bit unsigned `size_t` (`std/dll.e`'s `C_SIZE_T` is 32-bit on Windows x64).
+		-- (64-bit) Exact 64-bit unsigned `size_t` (`std/dll.e`'s `C_SIZE_T` is 32-bit on Windows x64).
 		EU_C_SIZE_T = C_POINTER,
-		-- Exact 64-bit unsigned integer (avoids missing `C_ULONGLONG` on older 4.2 installs).
+		-- (64-bit) Exact 64-bit unsigned integer (avoids missing `C_ULONGLONG` on older 4.2 installs).
 		EU_C_UINT64 = C_POINTER,
-		-- Exact pointer-width opaque handle (`uintptr_t`).
+		-- (64-bit) Exact pointer-width opaque handle (`uintptr_t`).
 		EU_C_HANDLE = C_POINTER
 elsedef
 	public constant
-		-- Exact 32-bit unsigned `size_t`.
+		-- (32-bit) Exact 32-bit unsigned `size_t`.
 		EU_C_SIZE_T = C_UINT,
-		-- Exact 64-bit integer on 32-bit platforms.
+		-- (32-bit) 64-bit integer type on 32-bit platforms.
 		EU_C_UINT64 = C_LONGLONG,
-		-- Exact pointer-width opaque handle (`uintptr_t`).
+		-- (32-bit) Exact pointer-width opaque handle (`uintptr_t`).
 		EU_C_HANDLE = C_UINT
 end ifdef
 
 -- Status and initialization constants matching `c_src/euaudio.h`.
 public constant
-	-- Operation completed successfully.
+	-- (`0`) Operation completed successfully.
 	EUAUDIO_OK               =  0,
-	-- Generic / unspecified failure.
+	-- (`-1`) Generic / unspecified failure.
 	EUAUDIO_ERR_GENERIC      = -1,
-	-- Invalid argument or stale handle.
+	-- (`-2`) Invalid argument, out-of-range value, or stale handle.
 	EUAUDIO_ERR_INVALID_ARG  = -2,
-	-- Global audio engine is not initialized.
+	-- (`-3`) Global audio engine has not been initialized yet.
 	EUAUDIO_ERR_NOT_INIT     = -3,
-	-- Memory allocation failure.
+	-- (`-4`) Memory allocation failure.
 	EUAUDIO_ERR_NO_MEMORY    = -4,
-	-- File I/O or audio decoding failure.
+	-- (`-5`) File I/O or audio decoding failure.
 	EUAUDIO_ERR_IO           = -5,
-	-- Audio backend / device initialization or operation failure.
+	-- (`-6`) Audio backend or device initialization/operation failure.
 	EUAUDIO_ERR_BACKEND      = -6,
-	-- Use the headless `MA_BACKEND_NULL` backend (for CI, ASan, and TSan).
+	-- (`1`) Bitflag selecting the headless `MA_BACKEND_NULL` backend (for CI, ASan, and TSan).
 	EUAUDIO_FLAG_NULL_BACKEND = 1
 
 function parent_dir(sequence path)
@@ -92,6 +95,13 @@ end function
 -- Locate and open a shared library using the canonical zero-config Bundle search order
 -- (`<eu_root>/lib/`, `$EUDIR/lib/`, `./lib/`, then OS loader fallback).
 -- Never calls `SetDllDirectoryW`.
+--
+-- Parameters:
+-- - `candidates`: sequence of library filenames to try (e.g. `{"libeuaudio.so", "libeuaudio.so.0"}`).
+-- - `display_name`: human-readable package label (reserved for diagnostics).
+--
+-- Returns:
+-- Non-zero `open_dll()` handle on success, or `0` if no candidate could be loaded.
 public function load_ext_library(sequence candidates, sequence display_name)
 	sequence roots = {}
 	sequence eu_root = exe_eu_root()
@@ -131,6 +141,12 @@ end function
 
 --**
 -- Apply the `'+'` `cdecl` prefix automatically on Windows 32-bit builds.
+--
+-- Parameters:
+-- - `name`: exported C symbol name.
+--
+-- Returns:
+-- `"+" & name` on Windows 32-bit (`cdecl` convention), or `name` unchanged on all other targets.
 public function c_sym(sequence name)
 	ifdef WINDOWS then
 		ifdef BITS32 then
@@ -140,12 +156,17 @@ public function c_sym(sequence name)
 	return name
 end function
 
--- Cached native library handle (`libeuaudio.so` / `euaudio.dll`).
+--**
+-- Cached native library handle (`libeuaudio.so` / `euaudio.dll`), populated lazily by `get_euaudio_dll()`.
 public atom euaudio_dll = 0
 
 --**
--- Lazily load and return the native `eu-audio` shared library handle.
--- Aborts with a clear diagnostic message if the library cannot be found.
+-- Lazily load and return the native `eu-audio` shared library handle, caching it
+-- in `euaudio_dll`. Aborts with a clear diagnostic message on stderr if the library
+-- cannot be found.
+--
+-- Returns:
+-- Non-zero `open_dll()` handle for `libeuaudio.so` or `euaudio.dll`.
 public function get_euaudio_dll()
 	if euaudio_dll != 0 then
 		return euaudio_dll
@@ -164,7 +185,17 @@ public function get_euaudio_dll()
 	return euaudio_dll
 end function
 
--- Bind a C function exported by `euaudio` using portable `cdecl` naming.
+--**
+-- Bind a C function exported by `euaudio` using portable `cdecl` naming (`c_sym()`).
+-- Aborts with a diagnostic message if the symbol is missing.
+--
+-- Parameters:
+-- - `name`: exported C function name.
+-- - `args`: sequence of `std/dll.e` argument type constants.
+-- - `ret`: `std/dll.e` return type constant.
+--
+-- Returns:
+-- Valid Euphoria C routine ID (`>= 0`).
 public function ea_bind_func(sequence name, sequence args, atom ret)
 	atom lib = get_euaudio_dll()
 	integer rid = define_c_func(lib, c_sym(name), args, ret)
@@ -175,7 +206,16 @@ public function ea_bind_func(sequence name, sequence args, atom ret)
 	return rid
 end function
 
--- Bind a C procedure exported by `euaudio` using portable `cdecl` naming.
+--**
+-- Bind a C procedure (void return) exported by `euaudio` using portable `cdecl` naming.
+-- Aborts with a diagnostic message if the symbol is missing.
+--
+-- Parameters:
+-- - `name`: exported C function name.
+-- - `args`: sequence of `std/dll.e` argument type constants.
+--
+-- Returns:
+-- Valid Euphoria C routine ID (`>= 0`).
 public function ea_bind_proc(sequence name, sequence args)
 	atom lib = get_euaudio_dll()
 	integer rid = define_c_proc(lib, c_sym(name), args)
@@ -186,7 +226,14 @@ public function ea_bind_proc(sequence name, sequence args)
 	return rid
 end function
 
--- Safe C string read helper.
+--**
+-- Safely read a NUL-terminated C string from memory address `ptr`.
+--
+-- Parameters:
+-- - `ptr`: C `const char*` address (`0` treated as empty string).
+--
+-- Returns:
+-- Euphoria string sequence, or `""` when `ptr = 0`.
 public function ea_c_str(atom ptr)
 	if ptr = 0 then
 		return ""
@@ -194,7 +241,15 @@ public function ea_c_str(atom ptr)
 	return peek_string(ptr)
 end function
 
--- Marshal a sequence of floats into a newly allocated C `float*` buffer.
+--**
+-- Marshal a sequence of numbers into a newly allocated C `float*` buffer (IEEE-754 32-bit).
+-- Caller is responsible for calling `free()` on the returned pointer when non-zero.
+--
+-- Parameters:
+-- - `samples`: sequence of floating-point sample values.
+--
+-- Returns:
+-- Allocated memory address (`length(samples) * 4` bytes), or `0` if `samples` is empty.
 public function ea_alloc_f32(sequence samples)
 	integer n = length(samples)
 	if n = 0 then
@@ -207,7 +262,16 @@ public function ea_alloc_f32(sequence samples)
 	return buf
 end function
 
--- Read `count` IEEE-754 `float` values from `ptr` into a Euphoria sequence.
+--**
+-- Read `count` IEEE-754 32-bit `float` values from memory address `ptr` into a
+-- Euphoria sequence.
+--
+-- Parameters:
+-- - `ptr`: source C `float*` address.
+-- - `count`: number of float elements to read.
+--
+-- Returns:
+-- Sequence of `count` atoms, or `{}` when `ptr = 0` or `count <= 0`.
 public function ea_peek_f32(atom ptr, integer count)
 	if ptr = 0 or count <= 0 then
 		return {}
@@ -219,7 +283,15 @@ public function ea_peek_f32(atom ptr, integer count)
 	return out
 end function
 
--- Marshal a sequence of signed 16-bit integers into a newly allocated C `int16_t*` buffer.
+--**
+-- Marshal a sequence of numbers into a newly allocated C `int16_t*` buffer, clamping
+-- each element to `[-32768, 32767]`. Caller must call `free()` when non-zero.
+--
+-- Parameters:
+-- - `samples`: sequence of sample values (floored to integers and clamped to 16-bit signed).
+--
+-- Returns:
+-- Allocated memory address (`length(samples) * 2` bytes), or `0` if `samples` is empty.
 public function ea_alloc_s16(sequence samples)
 	integer n = length(samples)
 	if n = 0 then
@@ -238,63 +310,101 @@ public function ea_alloc_s16(sequence samples)
 	return buf
 end function
 
--- ---- C routine IDs (bound lazily on first module import) ----
-
+-- C routine IDs bound lazily on first module import.
 public constant
-	-- Metadata & diagnostics
+	-- C routine ID for `euaudio_version()`.
 	EA_VERSION                 = ea_bind_func("euaudio_version", {}, C_POINTER),
+	-- C routine ID for `euaudio_miniaudio_version()`.
 	EA_MINIAUDIO_VERSION       = ea_bind_func("euaudio_miniaudio_version", {}, C_POINTER),
+	-- C routine ID for `euaudio_has_vorbis()`.
 	EA_HAS_VORBIS              = ea_bind_func("euaudio_has_vorbis", {}, C_INT),
+	-- C routine ID for `euaudio_last_error()`.
 	EA_LAST_ERROR              = ea_bind_func("euaudio_last_error", {}, C_POINTER),
-
-	-- Engine lifecycle & devices
+	-- C routine ID for `euaudio_init()`.
 	EA_INIT                    = ea_bind_func("euaudio_init", {C_INT, C_INT, C_UINT}, C_INT),
+	-- C routine ID for `euaudio_is_initialized()`.
 	EA_IS_INITIALIZED          = ea_bind_func("euaudio_is_initialized", {}, C_INT),
+	-- C routine ID for `euaudio_sample_rate()`.
 	EA_SAMPLE_RATE             = ea_bind_func("euaudio_sample_rate", {}, C_INT),
+	-- C routine ID for `euaudio_channels()`.
 	EA_CHANNELS                = ea_bind_func("euaudio_channels", {}, C_INT),
+	-- C routine ID for `euaudio_shutdown()`.
 	EA_SHUTDOWN                = ea_bind_proc("euaudio_shutdown", {}),
+	-- C routine ID for `euaudio_set_master_volume()`.
 	EA_SET_MASTER_VOLUME       = ea_bind_func("euaudio_set_master_volume", {C_FLOAT}, C_INT),
+	-- C routine ID for `euaudio_get_master_volume()`.
 	EA_GET_MASTER_VOLUME       = ea_bind_func("euaudio_get_master_volume", {}, C_FLOAT),
+	-- C routine ID for `euaudio_playback_device_count()`.
 	EA_PLAYBACK_DEVICE_COUNT   = ea_bind_func("euaudio_playback_device_count", {}, C_INT),
+	-- C routine ID for `euaudio_playback_device_name()`.
 	EA_PLAYBACK_DEVICE_NAME    = ea_bind_func("euaudio_playback_device_name", {C_INT}, C_POINTER),
+	-- C routine ID for `euaudio_capture_device_count()`.
 	EA_CAPTURE_DEVICE_COUNT    = ea_bind_func("euaudio_capture_device_count", {}, C_INT),
+	-- C routine ID for `euaudio_capture_device_name()`.
 	EA_CAPTURE_DEVICE_NAME     = ea_bind_func("euaudio_capture_device_name", {C_INT}, C_POINTER),
-
-	-- High-level sounds
+	-- C routine ID for `euaudio_play_oneshot()`.
 	EA_PLAY_ONESHOT            = ea_bind_func("euaudio_play_oneshot", {C_POINTER}, C_INT),
+	-- C routine ID for `euaudio_sound_load()`.
 	EA_SOUND_LOAD              = ea_bind_func("euaudio_sound_load", {C_POINTER}, EU_C_HANDLE),
+	-- C routine ID for `euaudio_sound_load_memory()`.
 	EA_SOUND_LOAD_MEMORY       = ea_bind_func("euaudio_sound_load_memory", {C_POINTER, EU_C_SIZE_T}, EU_C_HANDLE),
+	-- C routine ID for `euaudio_sound_load_pcm_f32()`.
 	EA_SOUND_LOAD_PCM_F32      = ea_bind_func("euaudio_sound_load_pcm_f32", {C_POINTER, EU_C_SIZE_T, C_INT, C_INT}, EU_C_HANDLE),
+	-- C routine ID for `euaudio_sound_load_pcm_s16()`.
 	EA_SOUND_LOAD_PCM_S16      = ea_bind_func("euaudio_sound_load_pcm_s16", {C_POINTER, EU_C_SIZE_T, C_INT, C_INT}, EU_C_HANDLE),
+	-- C routine ID for `euaudio_sound_start()`.
 	EA_SOUND_START             = ea_bind_func("euaudio_sound_start", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_sound_stop()`.
 	EA_SOUND_STOP              = ea_bind_func("euaudio_sound_stop", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_sound_pause()`.
 	EA_SOUND_PAUSE             = ea_bind_func("euaudio_sound_pause", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_sound_seek_seconds()`.
 	EA_SOUND_SEEK_SECONDS      = ea_bind_func("euaudio_sound_seek_seconds", {EU_C_HANDLE, C_DOUBLE}, C_INT),
+	-- C routine ID for `euaudio_sound_is_playing()`.
 	EA_SOUND_IS_PLAYING        = ea_bind_func("euaudio_sound_is_playing", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_sound_at_end()`.
 	EA_SOUND_AT_END            = ea_bind_func("euaudio_sound_at_end", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_sound_set_volume()`.
 	EA_SOUND_SET_VOLUME        = ea_bind_func("euaudio_sound_set_volume", {EU_C_HANDLE, C_FLOAT}, C_INT),
+	-- C routine ID for `euaudio_sound_get_volume()`.
 	EA_SOUND_GET_VOLUME        = ea_bind_func("euaudio_sound_get_volume", {EU_C_HANDLE}, C_FLOAT),
+	-- C routine ID for `euaudio_sound_set_pitch()`.
 	EA_SOUND_SET_PITCH         = ea_bind_func("euaudio_sound_set_pitch", {EU_C_HANDLE, C_FLOAT}, C_INT),
+	-- C routine ID for `euaudio_sound_get_pitch()`.
 	EA_SOUND_GET_PITCH         = ea_bind_func("euaudio_sound_get_pitch", {EU_C_HANDLE}, C_FLOAT),
+	-- C routine ID for `euaudio_sound_set_pan()`.
 	EA_SOUND_SET_PAN           = ea_bind_func("euaudio_sound_set_pan", {EU_C_HANDLE, C_FLOAT}, C_INT),
+	-- C routine ID for `euaudio_sound_get_pan()`.
 	EA_SOUND_GET_PAN           = ea_bind_func("euaudio_sound_get_pan", {EU_C_HANDLE}, C_FLOAT),
+	-- C routine ID for `euaudio_sound_set_looping()`.
 	EA_SOUND_SET_LOOPING       = ea_bind_func("euaudio_sound_set_looping", {EU_C_HANDLE, C_INT}, C_INT),
+	-- C routine ID for `euaudio_sound_is_looping()`.
 	EA_SOUND_IS_LOOPING        = ea_bind_func("euaudio_sound_is_looping", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_sound_fade()`.
 	EA_SOUND_FADE              = ea_bind_func("euaudio_sound_fade", {EU_C_HANDLE, C_FLOAT, C_FLOAT, EU_C_UINT64}, C_INT),
+	-- C routine ID for `euaudio_sound_get_length_seconds()`.
 	EA_SOUND_GET_LEN_SECONDS   = ea_bind_func("euaudio_sound_get_length_seconds", {EU_C_HANDLE}, C_DOUBLE),
+	-- C routine ID for `euaudio_sound_get_cursor_seconds()`.
 	EA_SOUND_GET_CUR_SECONDS   = ea_bind_func("euaudio_sound_get_cursor_seconds", {EU_C_HANDLE}, C_DOUBLE),
+	-- C routine ID for `euaudio_sound_destroy()`.
 	EA_SOUND_DESTROY           = ea_bind_proc("euaudio_sound_destroy", {EU_C_HANDLE}),
-
-	-- SPSC streaming
+	-- C routine ID for `euaudio_stream_create()`.
 	EA_STREAM_CREATE           = ea_bind_func("euaudio_stream_create", {C_INT, C_INT, C_UINT}, EU_C_HANDLE),
+	-- C routine ID for `euaudio_stream_write_f32()`.
 	EA_STREAM_WRITE_F32        = ea_bind_func("euaudio_stream_write_f32", {EU_C_HANDLE, C_POINTER, C_UINT}, C_INT),
+	-- C routine ID for `euaudio_stream_available_write()`.
 	EA_STREAM_AVAILABLE_WRITE  = ea_bind_func("euaudio_stream_available_write", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_stream_set_volume()`.
 	EA_STREAM_SET_VOLUME       = ea_bind_func("euaudio_stream_set_volume", {EU_C_HANDLE, C_FLOAT}, C_INT),
+	-- C routine ID for `euaudio_stream_get_volume()`.
 	EA_STREAM_GET_VOLUME       = ea_bind_func("euaudio_stream_get_volume", {EU_C_HANDLE}, C_FLOAT),
+	-- C routine ID for `euaudio_stream_destroy()`.
 	EA_STREAM_DESTROY          = ea_bind_proc("euaudio_stream_destroy", {EU_C_HANDLE}),
-
-	-- SPSC capture
+	-- C routine ID for `euaudio_capture_start()`.
 	EA_CAPTURE_START           = ea_bind_func("euaudio_capture_start", {C_INT, C_INT, C_UINT, C_INT}, EU_C_HANDLE),
+	-- C routine ID for `euaudio_capture_read_f32()`.
 	EA_CAPTURE_READ_F32        = ea_bind_func("euaudio_capture_read_f32", {EU_C_HANDLE, C_POINTER, C_UINT}, C_INT),
+	-- C routine ID for `euaudio_capture_available_read()`.
 	EA_CAPTURE_AVAILABLE_READ  = ea_bind_func("euaudio_capture_available_read", {EU_C_HANDLE}, C_INT),
+	-- C routine ID for `euaudio_capture_stop()`.
 	EA_CAPTURE_STOP            = ea_bind_proc("euaudio_capture_stop", {EU_C_HANDLE})

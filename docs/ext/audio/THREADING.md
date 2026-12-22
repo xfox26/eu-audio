@@ -1,5 +1,14 @@
 # eu-audio — Threading & Concurrency Guide
 
+## API Layers & Concurrency Rules
+
+| Layer | Module(s) | Thread-Safety & Usage |
+| :--- | :--- | :--- |
+| **Simple (Layer 1)** | [`audio.e`](./API.md#audioe) | `audio_init()` is idempotent and mutex-protected. `audio_play()` is safe to call concurrently from multiple workers for one-shot SFX. Call `audio_shutdown()` only from the main thread after joining workers. |
+| **Complete (Layer 2)** | [`sound.e`](./API.md#sounde), [`stream.e`](./API.md#streame), [`capture.e`](./API.md#capturee) | Separate `sound_*()` handles may be played concurrently across threads. `stream_write_f32()` and `capture_read_f32()` protect the non-audio side of their SPSC `ma_pcm_rb` ring buffers with internal mutexes (`[RISK-050]`). |
+| **Threaded (`std/thread.e`)** | [`stream.e`](./API.md#streame), [`capture.e`](./API.md#capturee) | Built-in channel workers (`stream_start_worker`, `capture_start_vu_worker`, `capture_start_pcm_worker`) enforce clean single-producer/single-consumer ownership with backpressure or non-blocking UI publishing. |
+| **Internal (FFI)** | [`loader.e`](./API.md#loadere) | Routine IDs (`EA_*`) and `euaudio_dll` are initialized on module import before worker threads are spawned. |
+
 ## Thread-Safety Contract
 
 - **Real-time audio callbacks (playback & capture):** run on OS audio threads, are strictly **lock-free and allocation-free**, and never invoke Euphoria callbacks.
@@ -55,6 +64,27 @@ chan_close(vu_ch)
 chan_destroy(vu_ch)
 capture_stop(cap)
 audio_shutdown()
+```
+
+### 3. Parallel One-Shot SFX from Worker Threads
+
+```euphoria
+include std/thread.e
+include ext/audio/audio.e
+
+audio_init(48000, 2, AUDIO_FLAG_NULL_BACKEND)
+
+function play_fx(sequence samples, atom pan)
+    atom snd = sound_load_pcm_f32(samples, 1, 48000)
+    if snd != 0 then
+        sound_set_pan(snd, pan)
+        sound_start(snd)
+        thread_sleep(0.05)
+        sound_stop(snd)
+        sound_free(snd)
+    end if
+    return 1
+end function
 ```
 
 ## Platform Notes

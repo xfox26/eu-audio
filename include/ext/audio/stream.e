@@ -1,4 +1,14 @@
--- Layer 2 real-time PCM streaming API (SPSC `ma_pcm_rb`) with `std/thread.e` helper.
+--**
+-- **Layer 2 (Complete) + Threaded (`std/thread.e`) — Real-Time PCM Streaming**
+-- (re-exported by `ext/audio/audio.e`).
+--
+-- Backed by a lock-free SPSC `ma_pcm_rb` ring buffer (`[RISK-050]`). The audio
+-- callback drains the buffer without locks or allocations (emitting silence on
+-- underrun), while `stream_write_f32()` protects the producer side with an internal
+-- mutex outside the audio thread.
+--
+-- For cleanest real-time synthesis, use `stream_start_worker()` to dedicate a single
+-- producer OS thread fed by a `std/thread.e` channel.
 
 namespace euaudio_stream
 
@@ -9,6 +19,7 @@ include ext/audio/loader.e
 
 --**
 -- Create a streaming 32-bit float PCM output backed by a lock-free SPSC ring buffer.
+-- The stream starts playing immediately (emitting silence until samples are written).
 --
 -- Parameters:
 -- - `sample_rate`: sample rate in Hz (`0` matches the active engine sample rate).
@@ -16,7 +27,7 @@ include ext/audio/loader.e
 -- - `buffer_frames`: ring buffer capacity in PCM frames (`0` uses ~100 ms default).
 --
 -- Returns:
--- Non-zero stream handle on success, or `0` on failure.
+-- Non-zero stream handle on success, or `0` on failure (check `audio_last_error()`).
 public function stream_create(integer sample_rate = 0, integer channels = 0, integer buffer_frames = 0)
 	return c_func(EA_STREAM_CREATE, {sample_rate, channels, buffer_frames})
 end function
@@ -51,26 +62,49 @@ public function stream_write_f32(atom st, sequence samples, integer channels = 0
 end function
 
 --**
--- Return the number of PCM frames currently writable without blocking (`>= 0`),
--- or a negative error code on an invalid handle.
+-- Query the number of PCM frames currently writable into `st` without blocking.
+--
+-- Parameters:
+-- - `st`: stream handle returned by `stream_create()`.
+--
+-- Returns:
+-- Available write space in PCM frames (`>= 0`), or a negative error code on invalid handle.
 public function stream_available_write(atom st)
 	return c_func(EA_STREAM_AVAILABLE_WRITE, {st})
 end function
 
 --**
--- Set the linear volume multiplier of stream `st`.
+-- Set the linear volume multiplier of stream `st`. Values below `0.0` are clamped to `0.0`.
+--
+-- Parameters:
+-- - `st`: stream handle returned by `stream_create()`.
+-- - `volume`: linear gain (`0.0` = silence, `1.0` = unity).
+--
+-- Returns:
+-- `EUAUDIO_OK` (`0`) on success, or a negative error code.
 public function stream_set_volume(atom st, atom volume)
 	return c_func(EA_STREAM_SET_VOLUME, {st, volume})
 end function
 
 --**
 -- Get the current linear volume multiplier of stream `st`.
+--
+-- Parameters:
+-- - `st`: stream handle returned by `stream_create()`.
+--
+-- Returns:
+-- Linear gain value (`0.0` for invalid/stale handles).
 public function stream_get_volume(atom st)
 	return c_func(EA_STREAM_GET_VOLUME, {st})
 end function
 
 --**
 -- Stop and destroy a stream handle, releasing its ring buffer and native resources.
+-- Always stop any associated `stream_start_worker()` thread before calling this.
+-- Safe to call twice or with a stale/zero handle.
+--
+-- Parameters:
+-- - `st`: stream handle returned by `stream_create()`.
 public procedure stream_close(atom st)
 	c_proc(EA_STREAM_DESTROY, {st})
 end procedure
@@ -107,17 +141,18 @@ function stream_worker_proc(atom st, atom ch, atom stop_sv, integer channels, at
 end function
 
 --**
--- Start a dedicated single-producer OS worker thread that reads float PCM chunks
--- from channel `ch` and feeds them into stream `st` with automatic backpressure.
+-- **Threaded (`std/thread.e`)** — Start a dedicated single-producer OS worker thread
+-- that reads float PCM chunks from channel `ch` and feeds them into stream `st` with
+-- automatic backpressure when the ring buffer is full.
 --
 -- Parameters:
 -- - `st`: stream handle created with `stream_create()`.
--- - `ch`: `std/thread.e` channel carrying flat float PCM sequences.
+-- - `ch`: `std/thread.e` channel carrying flat interleaved float PCM sequences.
 -- - `channels`: channel count (`0` matches the active engine channel count).
 -- - `poll_sec`: sleep interval when the stream ring buffer is full (default `0.005` s).
 --
 -- Returns:
--- A worker handle `{tid, stop_sv}` to pass to `stream_stop_worker()`.
+-- A worker handle `{tid, stop_sv}` to pass to `stream_stop_worker()`, or `0` on failure.
 public function stream_start_worker(atom st, atom ch, integer channels = 0, atom poll_sec = 0.005)
 	atom stop_sv = shared_create(0)
 	atom tid = thread_create(routine_id("stream_worker_proc"), {st, ch, stop_sv, channels, poll_sec}, 0)
@@ -129,9 +164,12 @@ public function stream_start_worker(atom st, atom ch, integer channels = 0, atom
 end function
 
 --**
--- Signal a worker created by `stream_start_worker()` to stop, join its OS thread,
--- and destroy its stop flag. Close the input channel first if the worker may be
--- blocked in `chan_recv()`.
+-- **Threaded (`std/thread.e`)** — Signal a worker created by `stream_start_worker()`
+-- to stop, join its OS thread, and destroy its stop flag. Close the input channel
+-- first if the worker may be blocked in `chan_recv()`.
+--
+-- Parameters:
+-- - `worker`: `{tid, stop_sv}` handle returned by `stream_start_worker()`.
 public procedure stream_stop_worker(object worker)
 	if atom(worker) or length(worker) < 2 then
 		return
