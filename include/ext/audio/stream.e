@@ -177,6 +177,6 @@ public procedure stream_stop_worker(object worker)
 	atom tid = worker[1]
 	atom stop_sv = worker[2]
 	shared_set(stop_sv, 1)
-	object ignored = thread_join(tid)
+	thread_join(tid)
 	shared_destroy(stop_sv)
 end procedure
